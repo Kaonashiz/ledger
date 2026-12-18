@@ -1,0 +1,8 @@
+﻿{
+    "saga_p50_s":  0.4118,
+    "saga_p95_s":  0.5787,
+    "saga_p99_s":  0.6255,
+    "reconciliation_min_during_run":  1,
+    "projector_max_lag":  0,
+    "notifier_max_lag":  24169
+}

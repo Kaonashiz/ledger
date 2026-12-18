@@ -8,11 +8,11 @@ import org.springframework.stereotype.Component;
 
 @Component
 class NotifierListener {
-    private final SubscriptionRepository subscriptions;
+    private final CachedSubscriptions subscriptions;
     private final WebhookSender sender;
     private final MeterRegistry meters;
 
-    NotifierListener(SubscriptionRepository subscriptions, WebhookSender sender, MeterRegistry meters) {
+    NotifierListener(CachedSubscriptions subscriptions, WebhookSender sender, MeterRegistry meters) {
         this.subscriptions = subscriptions;
         this.sender = sender;
         this.meters = meters;

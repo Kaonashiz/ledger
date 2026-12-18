@@ -42,6 +42,11 @@ class NotifierConfig {
     }
 
     @Bean
+    CachedSubscriptions cachedSubscriptions(SubscriptionRepository repository) {
+        return new CachedSubscriptions(repository::findByEventType, java.time.Clock.systemUTC(), Duration.ofSeconds(5));
+    }
+
+    @Bean
     WebhookSender webhookSender(KafkaTemplate<String, Object> kafka) {
         WebhookSender.DlqPublisher dlq = deadLetter -> {
             try {

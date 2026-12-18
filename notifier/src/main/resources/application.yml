@@ -1,4 +1,4 @@
-server:
+﻿server:
   port: 8083
 spring:
   application:
@@ -15,11 +15,11 @@ spring:
       enable-auto-commit: false
       isolation-level: read_committed
       properties:
-        # retries de webhook bloqueiam a partição por até ~8 s por assinatura
+        # retries de webhook bloqueiam a partiÃ§Ã£o por atÃ© ~8 s por assinatura
         max.poll.interval.ms: 600000
     listener:
       ack-mode: record
-      concurrency: 3
+      concurrency: 6
     producer:
       acks: all
 management:

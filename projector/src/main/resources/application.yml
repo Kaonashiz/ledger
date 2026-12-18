@@ -1,4 +1,4 @@
-server:
+﻿server:
   port: 8082
 spring:
   application:
@@ -17,9 +17,11 @@ spring:
       auto-offset-reset: earliest
       enable-auto-commit: false
       isolation-level: read_committed
+      max-poll-records: 500
     listener:
-      ack-mode: record
-      concurrency: 3
+      type: batch
+      ack-mode: batch
+      concurrency: 6
 ledger:
   reconciliation:
     enabled: true

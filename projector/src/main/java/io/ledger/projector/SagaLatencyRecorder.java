@@ -50,6 +50,7 @@ class SagaLatencyRecorder {
                             .description("Tempo do POST /transfers até o estado final")
                             .tag("outcome", outcome)
                             .publishPercentileHistogram()
+                            .maximumExpectedValue(Duration.ofSeconds(120))
                             .register(meters)
                             .record(Duration.between(requested.toInstant(), Instant.now())));
         } catch (DataAccessException e) {
