@@ -168,4 +168,23 @@ class CommandControllerIT extends ApiTestBase {
         assertThat(post("/accounts/A/deposits", "k-str", Map.of("amount", "100")).getStatusCode().value())
                 .isEqualTo(400);
     }
+
+    @Test
+    void keyTooLong400() {
+        var res = post("/transfers", "k".repeat(256), transfer("A", "B", 100));
+        assertThat(res.getStatusCode().value()).isEqualTo(400);
+        assertThat(res.getBody().get("detail").toString()).contains("255");
+    }
+
+    @Test
+    void keyAtLimitAccepted() {
+        assertThat(post("/transfers", "k".repeat(255), transfer("A", "B", 100)).getStatusCode().value()).isEqualTo(202);
+    }
+
+    @Test
+    void webhookKeyIsValidatedToo() {
+        var body = Map.of("url", "https://example.test/hook", "eventTypes", List.of("transfer.completed"));
+        assertThat(post("/webhooks", "k".repeat(256), body).getStatusCode().value()).isEqualTo(400);
+        assertThat(post("/webhooks", " ", body).getStatusCode().value()).isEqualTo(400);
+    }
 }

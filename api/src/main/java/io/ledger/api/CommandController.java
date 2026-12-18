@@ -88,9 +88,6 @@ public class CommandController {
     }
 
     private ResponseEntity<String> run(String key, String route, String body, Supplier<StoredResponse> action) {
-        if (key.isBlank()) {
-            throw new ApiExceptions.InvalidRequest("Idempotency-Key não pode ser vazia");
-        }
         StoredResponse r = idempotency.execute(key, sha256(route + "\n" + body), action);
         return ResponseEntity.status(r.status()).contentType(MediaType.APPLICATION_JSON).body(r.body());
     }

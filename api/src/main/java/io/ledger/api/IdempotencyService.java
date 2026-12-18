@@ -29,6 +29,7 @@ public class IdempotencyService {
     }
 
     public StoredResponse execute(String key, String requestHash, Supplier<StoredResponse> action) {
+        requireValidKey(key);
         int inserted = jdbc.sql("insert into api.idempotency_keys (key, request_hash) values (?, ?) on conflict do nothing")
                 .params(key, requestHash).update();
         if (inserted == 0) {
@@ -48,5 +49,17 @@ public class IdempotencyService {
         jdbc.sql("update api.idempotency_keys set status = ?, body = ?::jsonb where key = ?")
                 .params(response.status(), response.body(), key).update();
         return response;
+    }
+
+    /** Mesmo limite que provedores de pagamento usam; evita chave gigante estourando o índice do Postgres (500). */
+    static final int MAX_KEY_LENGTH = 255;
+
+    static void requireValidKey(String key) {
+        if (key == null || key.isBlank()) {
+            throw new ApiExceptions.InvalidRequest("Idempotency-Key não pode ser vazia");
+        }
+        if (key.length() > MAX_KEY_LENGTH) {
+            throw new ApiExceptions.InvalidRequest("Idempotency-Key deve ter no máximo " + MAX_KEY_LENGTH + " caracteres");
+        }
     }
 }
