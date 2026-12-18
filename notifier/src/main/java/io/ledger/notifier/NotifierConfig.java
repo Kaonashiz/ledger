@@ -1,0 +1,57 @@
+package io.ledger.notifier;
+
+import io.ledger.common.JsonSerde;
+import io.ledger.common.Topics;
+import io.ledger.common.event.LedgerEvent;
+import org.apache.kafka.common.serialization.Serializer;
+import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.common.serialization.StringSerializer;
+import org.springframework.boot.autoconfigure.kafka.DefaultKafkaConsumerFactoryCustomizer;
+import org.springframework.boot.autoconfigure.kafka.DefaultKafkaProducerFactoryCustomizer;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
+import org.springframework.kafka.core.DefaultKafkaProducerFactory;
+import org.springframework.kafka.core.KafkaTemplate;
+
+import java.net.http.HttpClient;
+import java.time.Duration;
+import java.util.concurrent.TimeUnit;
+
+@Configuration(proxyBeanMethods = false)
+@SuppressWarnings({"unchecked", "rawtypes"})
+class NotifierConfig {
+
+    @Bean
+    DefaultKafkaConsumerFactoryCustomizer jsonDeserializers() {
+        return factory -> {
+            var f = (DefaultKafkaConsumerFactory<String, LedgerEvent>) (DefaultKafkaConsumerFactory) factory;
+            f.setKeyDeserializer(new StringDeserializer());
+            f.setValueDeserializer(new JsonSerde<>(LedgerEvent.class).deserializer());
+        };
+    }
+
+    @Bean
+    DefaultKafkaProducerFactoryCustomizer jsonSerializers() {
+        Serializer<Object> json = (Serializer) new JsonSerde<>(Object.class).serializer();
+        return factory -> {
+            var f = (DefaultKafkaProducerFactory<String, Object>) (DefaultKafkaProducerFactory) factory;
+            f.setKeySerializer(new StringSerializer());
+            f.setValueSerializer(json);
+        };
+    }
+
+    @Bean
+    WebhookSender webhookSender(KafkaTemplate<String, Object> kafka) {
+        WebhookSender.DlqPublisher dlq = deadLetter -> {
+            try {
+                kafka.send(Topics.WEBHOOK_DLQ, deadLetter.subscriptionId().toString(), deadLetter)
+                        .get(10, TimeUnit.SECONDS);
+            } catch (Exception e) {
+                throw new IllegalStateException("Falha ao publicar na DLQ", e);
+            }
+        };
+        var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+        return new WebhookSender(http, dlq, d -> Thread.sleep(d.toMillis()), WebhookSender.DEFAULT_BACKOFF);
+    }
+}

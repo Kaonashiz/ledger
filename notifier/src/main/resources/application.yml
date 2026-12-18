@@ -1,0 +1,32 @@
+server:
+  port: 8083
+spring:
+  application:
+    name: ledger-notifier
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/ledger}
+    username: ${DB_USER:ledger}
+    password: ${DB_PASSWORD:ledger}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    consumer:
+      group-id: notifier
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      isolation-level: read_committed
+      properties:
+        # retries de webhook bloqueiam a partição por até ~8 s por assinatura
+        max.poll.interval.ms: 600000
+    listener:
+      ack-mode: record
+      concurrency: 3
+    producer:
+      acks: all
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  metrics:
+    tags:
+      application: notifier
