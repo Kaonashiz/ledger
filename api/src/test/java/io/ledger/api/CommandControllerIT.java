@@ -156,4 +156,16 @@ class CommandControllerIT extends ApiTestBase {
     void invalidJson400() {
         assertThat(post("/transfers", "k-json", "{not json").getStatusCode().value()).isEqualTo(400);
     }
+
+    @Test
+    void fractionalAmount400() {
+        var res = post("/transfers", "k-frac", Map.of("source", "A", "destination", "B", "amount", 100.99));
+        assertThat(res.getStatusCode().value()).isEqualTo(400);
+    }
+
+    @Test
+    void stringAmount400() {
+        assertThat(post("/accounts/A/deposits", "k-str", Map.of("amount", "100")).getStatusCode().value())
+                .isEqualTo(400);
+    }
 }
