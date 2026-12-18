@@ -47,7 +47,13 @@ class NotifierConfig {
     }
 
     @Bean
-    WebhookSender webhookSender(KafkaTemplate<String, Object> kafka) {
+    UrlGuard urlGuard(@org.springframework.beans.factory.annotation.Value("${ledger.webhooks.allowed-hosts:}")
+                      java.util.Set<String> allowedHosts) {
+        return new UrlGuard(allowedHosts.stream().filter(h -> !h.isBlank()).collect(java.util.stream.Collectors.toSet()));
+    }
+
+    @Bean
+    WebhookSender webhookSender(KafkaTemplate<String, Object> kafka, UrlGuard guard) {
         WebhookSender.DlqPublisher dlq = deadLetter -> {
             try {
                 kafka.send(Topics.WEBHOOK_DLQ, deadLetter.subscriptionId().toString(), deadLetter)
@@ -57,6 +63,6 @@ class NotifierConfig {
             }
         };
         var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
-        return new WebhookSender(http, dlq, d -> Thread.sleep(d.toMillis()), WebhookSender.DEFAULT_BACKOFF);
+        return new WebhookSender(http, dlq, d -> Thread.sleep(d.toMillis()), WebhookSender.DEFAULT_BACKOFF, guard);
     }
 }

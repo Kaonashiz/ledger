@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
@@ -25,7 +26,7 @@ class WebhookSenderTest {
     private final List<DeadLetter> dlq = new ArrayList<>();
     private final List<Duration> sleeps = new ArrayList<>();
     private final WebhookSender sender = new WebhookSender(HttpClient.newHttpClient(), dlq::add, sleeps::add,
-            WebhookSender.DEFAULT_BACKOFF);
+            WebhookSender.DEFAULT_BACKOFF, new UrlGuard(Set.of("localhost")));
     private final PublicEvent event = new PublicEvent(UUID.randomUUID(), "transfer.completed",
             Instant.parse("2026-12-18T12:00:00Z"), Map.of("amount", 1500));
 
@@ -74,5 +75,21 @@ class WebhookSenderTest {
         var sub = new Subscription(UUID.randomUUID(), "http://localhost:1/hook", "s", List.of("transfer.completed"));
         assertThat(sender.deliver(sub, event)).isFalse();
         assertThat(dlq).hasSize(1);
+    }
+
+    @Test
+    void malformedUrlGoesToDlq() {
+        var sub = new Subscription(UUID.randomUUID(), "http:///x", "s", List.of("transfer.completed"));
+        assertThat(sender.deliver(sub, event)).isFalse();
+        assertThat(dlq).hasSize(1);
+        assertThat(sleeps).isEmpty();
+    }
+
+    @Test
+    void blockedDestinationGoesToDlqWithoutRetry() {
+        var sub = new Subscription(UUID.randomUUID(), "http://169.254.169.254/latest", "s", List.of("transfer.completed"));
+        assertThat(sender.deliver(sub, event)).isFalse();
+        assertThat(dlq).singleElement().satisfies(d -> assertThat(d.lastError()).contains("bloqueado"));
+        assertThat(sleeps).isEmpty();
     }
 }

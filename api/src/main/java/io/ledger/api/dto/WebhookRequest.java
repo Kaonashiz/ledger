@@ -5,6 +5,6 @@ import jakarta.validation.constraints.Pattern;
 
 import java.util.List;
 
-public record WebhookRequest(@Pattern(regexp = "https?://\\S+") @NotEmpty String url,
+public record WebhookRequest(@NotEmpty String url,
                              @NotEmpty List<@Pattern(regexp = "[a-z]+\\.[a-z]+") String> eventTypes) {
 }

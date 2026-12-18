@@ -96,6 +96,9 @@ services:
   notifier:
     <<: *app
     build: { context: ., args: { MODULE: notifier } }
+    environment:
+      <<: *app-env
+      LEDGER_WEBHOOKS_ALLOWED_HOSTS: webhook-echo
     ports: ["8083:8083"]
     depends_on:
       api: { condition: service_healthy }

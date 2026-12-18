@@ -29,10 +29,24 @@ class WebhookController {
         this.jdbc = jdbc;
     }
 
+    /** URL absoluta http(s) com host; o notifier ainda bloqueia destinos internos na entrega. */
+    static void requireHttpUrl(String url) {
+        try {
+            var uri = new java.net.URI(url);
+            boolean http = "http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme());
+            if (!http || uri.getHost() == null || uri.getHost().isBlank()) {
+                throw new ApiExceptions.InvalidRequest("url deve ser http(s) absoluta com host: " + url);
+            }
+        } catch (java.net.URISyntaxException e) {
+            throw new ApiExceptions.InvalidRequest("url inválida: " + e.getMessage());
+        }
+    }
+
     @Operation(summary = "Registra um webhook; o secret retornado assina as entregas (HMAC-SHA256)")
     @PostMapping("/webhooks")
     ResponseEntity<String> register(@RequestHeader("Idempotency-Key") String key,
                                     @Valid @RequestBody WebhookRequest req) throws JsonProcessingException {
+        requireHttpUrl(req.url());
         String hash = CommandController.sha256("POST /webhooks\n" + LedgerJson.mapper().writeValueAsString(req));
         StoredResponse r = idempotency.execute(key, hash, () -> {
             UUID id = CommandController.resourceId(key, "webhook");

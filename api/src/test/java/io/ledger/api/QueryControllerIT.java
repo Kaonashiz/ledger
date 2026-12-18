@@ -105,4 +105,13 @@ class QueryControllerIT extends ApiTestBase {
     void swaggerAvailable() {
         assertThat(http.getForEntity("/v3/api-docs", String.class).getBody()).contains("/transfers");
     }
+
+    @Test
+    void webhookMalformedUrls400() {
+        for (String url : List.of("http:///x", "http://%zz", "ftp://example.test/hook", "http://")) {
+            var res = post("/webhooks", "k-bad-" + url.hashCode(), Map.of("url", url,
+                    "eventTypes", List.of("transfer.completed")));
+            assertThat(res.getStatusCode().value()).as(url).isEqualTo(400);
+        }
+    }
 }

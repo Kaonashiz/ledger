@@ -6,6 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -34,23 +35,35 @@ public class WebhookSender {
     private final DlqPublisher dlq;
     private final Sleeper sleeper;
     private final List<Duration> backoff;
+    private final UrlGuard guard;
 
-    public WebhookSender(HttpClient http, DlqPublisher dlq, Sleeper sleeper, List<Duration> backoff) {
+    public WebhookSender(HttpClient http, DlqPublisher dlq, Sleeper sleeper, List<Duration> backoff, UrlGuard guard) {
         this.http = http;
         this.dlq = dlq;
         this.sleeper = sleeper;
         this.backoff = backoff;
+        this.guard = guard;
     }
 
     public boolean deliver(Subscription sub, PublicEvent event) {
         byte[] body = toJson(event);
-        var request = HttpRequest.newBuilder(URI.create(sub.url()))
-                .timeout(Duration.ofSeconds(5))
-                .header("Content-Type", "application/json")
-                .header("X-Event-Id", event.eventId().toString())
-                .header("X-Signature", Signer.sign(sub.secret(), body))
-                .POST(HttpRequest.BodyPublishers.ofByteArray(body))
-                .build();
+        HttpRequest request;
+        try {
+            URI uri = new URI(sub.url());
+            var blocked = guard.blockedReason(uri);
+            if (blocked.isPresent()) {
+                return deadLetter(sub, event, blocked.get());
+            }
+            request = HttpRequest.newBuilder(uri)
+                    .timeout(Duration.ofSeconds(5))
+                    .header("Content-Type", "application/json")
+                    .header("X-Event-Id", event.eventId().toString())
+                    .header("X-Signature", Signer.sign(sub.secret(), body))
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(body))
+                    .build();
+        } catch (URISyntaxException | IllegalArgumentException e) {
+            return deadLetter(sub, event, "URL inválida: " + e.getMessage());
+        }
         String lastError = null;
         for (int attempt = 0; attempt <= backoff.size(); attempt++) {
             if (attempt > 0) {
@@ -76,8 +89,12 @@ public class WebhookSender {
                 lastError = e.getClass().getSimpleName() + ": " + e.getMessage();
             }
         }
-        log.warn("Webhook {} esgotou tentativas para evento {}: {}", sub.id(), event.eventId(), lastError);
-        dlq.publish(new DeadLetter(sub.id(), event, lastError));
+        return deadLetter(sub, event, lastError);
+    }
+
+    private boolean deadLetter(Subscription sub, PublicEvent event, String reason) {
+        log.warn("Webhook {} não entregue para evento {}: {}", sub.id(), event.eventId(), reason);
+        dlq.publish(new DeadLetter(sub.id(), event, reason));
         return false;
     }
 
