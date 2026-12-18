@@ -27,8 +27,18 @@ class NotifierConfig {
         return factory -> {
             var f = (DefaultKafkaConsumerFactory<String, LedgerEvent>) (DefaultKafkaConsumerFactory) factory;
             f.setKeyDeserializer(new StringDeserializer());
-            f.setValueDeserializer(new JsonSerde<>(LedgerEvent.class).deserializer());
+            // registro ilegível não trava o poll: vira DeserializationException e cai no error handler abaixo
+            f.setValueDeserializer(new org.springframework.kafka.support.serializer.ErrorHandlingDeserializer<>(
+                    new JsonSerde<>(LedgerEvent.class).deserializer()));
         };
+    }
+
+    /** Ilegível vai direto para a DLQ (não adianta repetir); outras falhas tentam mais 9 vezes antes. */
+    @Bean
+    org.springframework.kafka.listener.DefaultErrorHandler errorHandler(
+            org.springframework.kafka.core.ProducerFactory<?, ?> producerFactory) {
+        return new org.springframework.kafka.listener.DefaultErrorHandler(EventsDeadLetter.recoverer(producerFactory),
+                new org.springframework.util.backoff.FixedBackOff(500, 9));
     }
 
     @Bean

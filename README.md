@@ -99,6 +99,12 @@ Other decisions:
   notifier refuses destinations that resolve to loopback, link-local (cloud metadata), private or multicast
   addresses, except hosts in `LEDGER_WEBHOOKS_ALLOWED_HOSTS` (the compose demo allows `webhook-echo`).
 - **Amounts are integer cents end to end:** `100.99` or `"100"` in JSON is a `400`, never truncated.
+- **Poison records never block a partition.** If the projector or the notifier cannot deserialize an event, the
+  original bytes go to `ledger.events.dlq` (with `kafka_dlt-*` headers: source topic, partition, offset, error)
+  and consumption continues. The processor skips unreadable commands (`LogAndContinue`) but deliberately
+  **stops** on a processing error instead of skipping it: for money, halting loudly beats silently dropping a
+  command.
+- **`Idempotency-Key` is 1–255 characters**; anything else is a `400`.
 - **Batch projection.** The first load test showed the projector 42k events behind (one transaction per event, all
   hitting the `TRANSIT` row). Projecting up to 500 events per transaction with per-account deltas fixed it:
   lag 0 at full load. Write-up in [docs/results](docs/results/README.md#what-the-first-load-test-revealed).

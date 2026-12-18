@@ -31,7 +31,7 @@ class KafkaConfig {
     @Bean
     KafkaAdmin.NewTopics ledgerTopics() {
         return new KafkaAdmin.NewTopics(
-                topic(Topics.COMMANDS), topic(Topics.EVENTS), topic(Topics.WEBHOOK_DLQ));
+                topic(Topics.COMMANDS), topic(Topics.EVENTS), topic(Topics.EVENTS_DLQ), topic(Topics.WEBHOOK_DLQ));
     }
 
     private static NewTopic topic(String name) {
