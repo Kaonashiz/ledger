@@ -1,0 +1,8 @@
+ledger:
+  kafka:
+    publish-timeout: 3s
+spring:
+  kafka:
+    producer:
+      properties:
+        max.block.ms: 3000

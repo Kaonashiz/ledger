@@ -3,10 +3,9 @@ package io.ledger.projector;
 import io.ledger.common.JsonSerde;
 import io.ledger.common.event.LedgerEvent;
 import org.apache.kafka.common.serialization.StringDeserializer;
-import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
+import org.springframework.boot.autoconfigure.kafka.DefaultKafkaConsumerFactoryCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.util.backoff.ExponentialBackOff;
@@ -14,10 +13,15 @@ import org.springframework.util.backoff.ExponentialBackOff;
 @Configuration(proxyBeanMethods = false)
 class KafkaConfig {
 
+    /** Mantém a fábrica auto-configurada (endereço, grupo etc.) e só troca os desserializadores. */
     @Bean
-    ConsumerFactory<String, LedgerEvent> consumerFactory(KafkaProperties props) {
-        return new DefaultKafkaConsumerFactory<>(props.buildConsumerProperties(null), new StringDeserializer(),
-                new JsonSerde<>(LedgerEvent.class).deserializer());
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    DefaultKafkaConsumerFactoryCustomizer jsonDeserializers() {
+        return factory -> {
+            var f = (DefaultKafkaConsumerFactory<String, LedgerEvent>) (DefaultKafkaConsumerFactory) factory;
+            f.setKeyDeserializer(new StringDeserializer());
+            f.setValueDeserializer(new JsonSerde<>(LedgerEvent.class).deserializer());
+        };
     }
 
     /** Falha de banco: tenta de novo com backoff, sem nunca pular o evento (o saldo depende de todos). */
