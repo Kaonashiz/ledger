@@ -74,7 +74,7 @@ sequenceDiagram
 
 | Layer | Mechanism |
 |---|---|
-| API | `Idempotency-Key` required on every `POST`. Key + response stored in Postgres in the same transaction that publishes the command (and waits for the broker ack). Same key + same body → same response; different body → `422`; Kafka down → `503` and the key stays free. |
+| API | `Idempotency-Key` required on every `POST`. The key is reserved in Postgres, the command is published (waiting for the broker ack) outside any DB transaction, then the response is stored. Same key + same body → same response; different body → `422`. If Kafka fails the API answers `503` but keeps the key **in doubt** — a timeout does not prove the command was not delivered — so only a retry with the same body is accepted, and it is deduplicated downstream. |
 | Processor | Every command has a deterministic `commandId`; processed ids are kept in a state store (7-day retention). |
 | Projector | Every event has a deterministic `eventId`; a unique table makes projection idempotent. |
 
@@ -92,7 +92,13 @@ Other decisions:
 
 - **System accounts have no state in the processor.** Every transfer touches `TRANSIT`; giving it a partition would
   make it a global bottleneck. Its balance exists only in the read model.
-- **Publish-then-commit in the API** instead of an outbox: safe because of deterministic command ids.
+- **Publish-then-record in the API** instead of an outbox: safe because of deterministic command ids and the
+  "in doubt" key state after a failed publish. No DB connection is held while waiting for Kafka, so reads keep
+  working during a Kafka outage.
+- **Webhook URLs are validated and SSRF-guarded.** Registration requires an absolute http(s) URL; at delivery the
+  notifier refuses destinations that resolve to loopback, link-local (cloud metadata), private or multicast
+  addresses, except hosts in `LEDGER_WEBHOOKS_ALLOWED_HOSTS` (the compose demo allows `webhook-echo`).
+- **Amounts are integer cents end to end:** `100.99` or `"100"` in JSON is a `400`, never truncated.
 - **Batch projection.** The first load test showed the projector 42k events behind (one transaction per event, all
   hitting the `TRANSIT` row). Projecting up to 500 events per transaction with per-account deltas fixed it:
   lag 0 at full load. Write-up in [docs/results](docs/results/README.md#what-the-first-load-test-revealed).
@@ -160,4 +166,8 @@ docs/       design spec, implementation plan, measured results
 - Webhook retries are synchronous and block their partition; under sustained 580 transfers/s the notifier falls
   behind and catches up after the load (delivery is at-least-once, consumers dedupe by `eventId`).
 - Single Kafka broker and single Postgres: the topology is ready for replication, the compose file is not.
+- The SSRF guard resolves DNS before sending; a DNS-rebinding race between check and connect is not covered.
+- Processor deduplication keeps command ids for 7 days: retry a failed request within that window.
+- `docker compose down -v` wipes Kafka, Postgres and Streams state together (they must stay in sync);
+  plain `down`/`up` keeps all three.
 - No authentication, no multi-currency, no withdrawals: out of scope by design.
