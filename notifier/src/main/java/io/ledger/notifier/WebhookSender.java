@@ -10,6 +10,7 @@ import java.net.URISyntaxException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 
@@ -36,31 +37,32 @@ public class WebhookSender {
     private final Sleeper sleeper;
     private final List<Duration> backoff;
     private final UrlGuard guard;
+    private final Clock clock;
 
-    public WebhookSender(HttpClient http, DlqPublisher dlq, Sleeper sleeper, List<Duration> backoff, UrlGuard guard) {
+    public WebhookSender(HttpClient http, DlqPublisher dlq, Sleeper sleeper, List<Duration> backoff, UrlGuard guard,
+                         Clock clock) {
         this.http = http;
         this.dlq = dlq;
         this.sleeper = sleeper;
         this.backoff = backoff;
         this.guard = guard;
+        this.clock = clock;
     }
 
     public boolean deliver(Subscription sub, PublicEvent event) {
         byte[] body = toJson(event);
-        HttpRequest request;
+        HttpRequest.Builder base;
         try {
             URI uri = new URI(sub.url());
             var blocked = guard.blockedReason(uri);
             if (blocked.isPresent()) {
                 return deadLetter(sub, event, blocked.get());
             }
-            request = HttpRequest.newBuilder(uri)
+            base = HttpRequest.newBuilder(uri)
                     .timeout(Duration.ofSeconds(5))
                     .header("Content-Type", "application/json")
                     .header("X-Event-Id", event.eventId().toString())
-                    .header("X-Signature", Signer.sign(sub.secret(), body))
-                    .POST(HttpRequest.BodyPublishers.ofByteArray(body))
-                    .build();
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(body));
         } catch (URISyntaxException | IllegalArgumentException e) {
             return deadLetter(sub, event, "URL inválida: " + e.getMessage());
         }
@@ -76,6 +78,12 @@ public class WebhookSender {
                 }
             }
             try {
+                // timestamp novo a cada tentativa: o retry não chega ao receptor com assinatura "velha"
+                long now = clock.instant().getEpochSecond();
+                HttpRequest request = base.copy()
+                        .header("X-Webhook-Timestamp", Long.toString(now))
+                        .header("X-Signature", Signer.sign(sub.secret(), now, body))
+                        .build();
                 int status = http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
                 if (status >= 200 && status < 300) {
                     return true;

@@ -138,6 +138,14 @@ Invoke-RestMethod "http://localhost:8080/accounts/$a"           # balance 500
 Send-Post '/webhooks' @{ url = 'http://webhook-echo:8080/hook'; eventTypes = @('transfer.completed') }
 ```
 
+### Verifying a webhook
+
+Each delivery carries `X-Event-Id`, `X-Webhook-Timestamp` (Unix seconds) and
+`X-Signature: sha256=<hex>`, where the hex is `HMAC-SHA256(secret, "<timestamp>.<raw body>")` using the
+`secret` returned when the webhook was registered. A receiver should recompute the signature, compare it in
+constant time, reject timestamps older than ~5 minutes (replay protection) and de-duplicate on `X-Event-Id`
+(delivery is at-least-once).
+
 ## Tests
 
 | Command | What it proves |

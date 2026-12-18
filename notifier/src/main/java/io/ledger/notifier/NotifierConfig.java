@@ -63,6 +63,7 @@ class NotifierConfig {
             }
         };
         var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
-        return new WebhookSender(http, dlq, d -> Thread.sleep(d.toMillis()), WebhookSender.DEFAULT_BACKOFF, guard);
+        return new WebhookSender(http, dlq, d -> Thread.sleep(d.toMillis()), WebhookSender.DEFAULT_BACKOFF, guard,
+                java.time.Clock.systemUTC());
     }
 }

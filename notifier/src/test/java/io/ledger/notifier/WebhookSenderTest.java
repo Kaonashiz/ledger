@@ -26,7 +26,8 @@ class WebhookSenderTest {
     private final List<DeadLetter> dlq = new ArrayList<>();
     private final List<Duration> sleeps = new ArrayList<>();
     private final WebhookSender sender = new WebhookSender(HttpClient.newHttpClient(), dlq::add, sleeps::add,
-            WebhookSender.DEFAULT_BACKOFF, new UrlGuard(Set.of("localhost")));
+            WebhookSender.DEFAULT_BACKOFF, new UrlGuard(Set.of("localhost")),
+            java.time.Clock.fixed(java.time.Instant.ofEpochSecond(1766000000L), java.time.ZoneOffset.UTC));
     private final PublicEvent event = new PublicEvent(UUID.randomUUID(), "transfer.completed",
             Instant.parse("2026-12-18T12:00:00Z"), Map.of("amount", 1500));
 
@@ -47,7 +48,8 @@ class WebhookSenderTest {
         List<LoggedRequest> requests = wm.findAll(postRequestedFor(urlEqualTo("/hook")));
         assertThat(requests).hasSize(3);
         LoggedRequest last = requests.getLast();
-        assertThat(last.getHeader("X-Signature")).isEqualTo(Signer.sign("s3cr3t", last.getBody()));
+        assertThat(last.getHeader("X-Webhook-Timestamp")).isEqualTo("1766000000");
+        assertThat(last.getHeader("X-Signature")).isEqualTo(Signer.sign("s3cr3t", 1766000000L, last.getBody()));
         assertThat(last.getHeader("X-Event-Id")).isEqualTo(event.eventId().toString());
         assertThat(sleeps).containsExactly(Duration.ofMillis(500), Duration.ofMillis(1000));
         assertThat(dlq).isEmpty();
