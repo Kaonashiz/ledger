@@ -1,35 +1,35 @@
-# Resultados medidos
+# Measured results
 
-Ambiente: notebook Windows 10 com Docker Desktop (WSL2), todos os serviços em um único host,
-Kafka com 1 broker e 6 partições, Postgres 16. Medido em 2026-12-18.
+Environment: Windows 10 laptop with Docker Desktop (WSL2), every service on one host, a single Kafka broker
+with 6 partitions, Postgres 16. Measured on 2026-12-18.
 
-## Carga (k6): `scripts/load/run-k6.ps1`
+## Load (k6): `scripts/load/run-k6.ps1`
 
-50 usuários virtuais fazendo `POST /transfers` sem pausa por 2 minutos, entre 20 contas.
+50 virtual users sending `POST /transfers` back to back for 2 minutes, across 20 accounts.
 
-| Métrica | Valor |
+| Metric | Value |
 |---|---|
-| Throughput | **582 transferências/s** (73.568 em 2 min) |
-| `POST /transfers`: mediana / p95 | 68 ms / **200 ms** |
-| Respostas 202 | 100% |
-| Saga (POST → estado final): p50 / p95 / p99 | 0,41 s / **0,58 s** / 0,63 s |
-| Atraso máximo do projector durante a carga | 0 eventos |
-| Reconciliação durante a carga | ok o tempo todo |
-| Atraso máximo do notifier (webhooks) | 24.169 eventos (recupera após a carga) |
+| Throughput | **582 transfers/s** (73,568 in 2 min) |
+| `POST /transfers` median / p95 | 68 ms / **200 ms** |
+| `202` responses | 100% |
+| Saga (POST → final state) p50 / p95 / p99 | 0.41 s / **0.58 s** / 0.63 s |
+| Max projector lag during load | 0 events |
+| Reconciliation during load | OK throughout |
+| Max notifier (webhook) lag | 24,169 events (caught up after the run) |
 
-Arquivos brutos: [`k6-summary.json`](k6-summary.json), [`k6-system-metrics.json`](k6-system-metrics.json).
+Raw files: [`k6-summary.json`](k6-summary.json), [`k6-system-metrics.json`](k6-system-metrics.json).
 
-## Concorrência (e2e): `.\mvnw.cmd -Pe2e -pl e2e -am verify`
+## Concurrency (e2e): `.\mvnw.cmd -Pe2e -pl e2e -am verify`
 
-1000 transferências aleatórias entre 10 contas (100.000 centavos cada), 64 em voo ao mesmo tempo:
-todas terminam, a soma das contas continua 1.000.000, nenhuma fica negativa, `TRANSIT` volta a 0 e a
-reconciliação não acha divergência. Também passam: 50 reenvios com a mesma `Idempotency-Key` debitam uma
-única vez; transferência para conta inexistente termina `FAILED` com estorno; saldo insuficiente termina `REJECTED`.
+1,000 random transfers across 10 accounts (100,000 cents each), 64 in flight at a time: all finish, the accounts
+still add up to 1,000,000, none goes negative, `TRANSIT` returns to 0 and reconciliation finds nothing. Also
+passing: 50 retries with the same `Idempotency-Key` debit once; a transfer to a missing account ends `FAILED`
+and is refunded; insufficient funds ends `REJECTED`.
 
-## Caos: `.\scripts\chaos.ps1`
+## Chaos: `.\scripts\chaos.ps1`
 
-2000 transferências; o contêiner do processor é morto com `docker compose kill` no meio do envio e
-religado 10 s depois.
+2,000 transfers; the processor container is killed with `docker compose kill` while they are being sent and
+started again 10 s later.
 
 ```
 Transferencias: 2000 (COMPLETED=1172, REJECTED=828)
@@ -37,15 +37,14 @@ Pendentes: 0 | Soma das contas: 1000000 (esperado 1000000) | Negativas: 0 | Reco
 OK
 ```
 
-As rejeições são esperadas: o volume sorteado (~5 milhões) é maior que o dinheiro existente (1 milhão).
+Rejections are expected: the random volume (~5 million) exceeds the money in the system (1 million).
 
-## O que a primeira rodada de carga revelou
+## What the first load test revealed
 
-Na primeira medição o projector gravava **um evento por transação**, e todo evento de transferência
-atualizava a mesma linha da conta `TRANSIT`. A 780 transferências/s ele acumulou **42 mil eventos de
-atraso**, a latência da saga passou de 30 s e a reconciliação acusou falsos positivos (crédito projetado
-antes do débito por mais tempo que a tolerância de 30 s). O dinheiro no processor estava correto; só a
-leitura estava atrasada.
+The first run projected **one event per database transaction**, and every transfer event updated the same
+`TRANSIT` account row. At 780 transfers/s the projector fell **42,000 events behind**, saga latency went past
+30 s and reconciliation raised false alarms (a credit projected before its debit for longer than the 30 s grace
+period). The money in the processor was right all along; only the read side was late.
 
-Correção: projeção **em lote** (até 500 eventos por transação, variações de saldo somadas por conta,
-linhas travadas sempre na mesma ordem). Depois disso: atraso 0 e saga com p95 abaixo de 0,6 s.
+Fix: **batch projection** — up to 500 events per transaction, balance deltas summed per account, rows always
+locked in the same order. Afterwards: lag 0 and saga p95 under 0.6 s at full load.

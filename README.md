@@ -1,0 +1,162 @@
+# Event-driven double-entry ledger
+
+A money-movement backend that **never loses or duplicates a cent** — under concurrency, retries and crashes —
+built on **Kafka Streams (exactly-once)**, **CQRS** with PostgreSQL, and a **two-step transfer saga**.
+
+Java 21 · Spring Boot 3.5 · Kafka 3.9 (KRaft) · Kafka Streams · PostgreSQL 16 · Flyway · Testcontainers · k6 · Prometheus · Grafana
+
+| | |
+|---|---|
+| Throughput (single laptop) | **582 transfers/s**, `POST` p95 **200 ms** |
+| Transfer saga, request → final state | p50 **0.41 s**, p95 **0.58 s** |
+| Chaos test: processor killed mid-load | 2,000 transfers, **0 lost, 0 duplicated**, ledger reconciles |
+| 1,000 concurrent transfers | total money unchanged, no negative balance |
+
+Details and raw data: [docs/results](docs/results/README.md).
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    C[Client] -->|POST + Idempotency-Key| API[api<br/>REST, idempotency]
+    API -->|commands, key = account| CMD[(ledger.commands<br/>6 partitions)]
+    CMD --> P[processor<br/>Kafka Streams, exactly-once<br/>single writer per account]
+    P -->|saga follow-ups| CMD
+    P -->|events| EVT[(ledger.events)]
+    EVT --> PR[projector<br/>batch projection + reconciliation]
+    EVT --> N[notifier<br/>signed webhooks, retry, DLQ]
+    PR --> DB[(PostgreSQL<br/>read model)]
+    API -->|GET| DB
+    N -->|HTTP + HMAC| W[Webhook receivers]
+```
+
+**Why it is correct by construction**
+
+1. **Single writer per account.** Commands are keyed by account id, so every command for an account lands on the
+   same partition and is processed by exactly one thread, in order. No locks, no lost updates.
+2. **Double entry, always balanced.** Every event carries ledger entries that sum to zero. Money in flight sits in a
+   `TRANSIT` system account, so the global sum is zero **even in the middle of a transfer**.
+3. **Exactly-once processing.** State change, event and saga follow-up are committed in one Kafka transaction
+   (`exactly_once_v2`). A crash replays from the last commit with nothing applied twice.
+4. **Deterministic ids.** Command and event ids are derived from the client's `Idempotency-Key`, so a retry after any
+   partial failure produces the *same* command, which the processor drops as a duplicate.
+
+## The transfer saga
+
+Source and destination usually live on different partitions, so a transfer is two local steps instead of a distributed lock:
+
+```mermaid
+sequenceDiagram
+    participant API
+    participant Src as Partition(source)
+    participant Dst as Partition(destination)
+    API->>Src: DebitForTransfer
+    alt enough funds
+        Src-->>Src: source −v, TRANSIT +v  (TransferDebited)
+        Src->>Dst: CreditForTransfer
+        alt destination exists
+            Dst-->>Dst: TRANSIT −v, destination +v  (TransferCredited → COMPLETED)
+        else unknown / cannot receive
+            Dst->>Src: RefundTransfer  (TransferCreditRejected)
+            Src-->>Src: TRANSIT −v, source +v  (TransferRefunded → FAILED)
+        end
+    else insufficient funds
+        Src-->>Src: TransferDebitRejected → REJECTED
+    end
+```
+
+`POST /transfers` answers `202 Accepted` with `status: PENDING`; `GET /transfers/{id}` returns
+`PENDING | COMPLETED | REJECTED | FAILED`.
+
+## Idempotency in three layers
+
+| Layer | Mechanism |
+|---|---|
+| API | `Idempotency-Key` required on every `POST`. Key + response stored in Postgres in the same transaction that publishes the command (and waits for the broker ack). Same key + same body → same response; different body → `422`; Kafka down → `503` and the key stays free. |
+| Processor | Every command has a deterministic `commandId`; processed ids are kept in a state store (7-day retention). |
+| Projector | Every event has a deterministic `eventId`; a unique table makes projection idempotent. |
+
+## Design decisions and trade-offs
+
+**Why not a lock in the database?** Three options were considered:
+
+| Approach | Trade-off |
+|---|---|
+| Pessimistic lock (`SELECT … FOR UPDATE`, fixed order) | Simple and provable; hot accounts queue up; throughput bound by one primary. |
+| Optimistic lock (version + retry) | Fast with low contention, degrades under contention; retries complicate idempotency. |
+| **Event-sourced single writer on Kafka (chosen)** | Scales by partition, no locks, crash-safe replay. Costs: eventual consistency on reads, more moving parts. |
+
+Other decisions:
+
+- **System accounts have no state in the processor.** Every transfer touches `TRANSIT`; giving it a partition would
+  make it a global bottleneck. Its balance exists only in the read model.
+- **Publish-then-commit in the API** instead of an outbox: safe because of deterministic command ids.
+- **Batch projection.** The first load test showed the projector 42k events behind (one transaction per event, all
+  hitting the `TRANSIT` row). Projecting up to 500 events per transaction with per-account deltas fixed it:
+  lag 0 at full load. Write-up in [docs/results](docs/results/README.md#what-the-first-load-test-revealed).
+- **Reconciliation** runs every 30 s: global sum is zero, every balance equals the sum of its entries, and no finished
+  transfer leaves money in `TRANSIT`. Exposed as `GET :8082/reconciliation` and the `ledger_reconciliation_ok` metric.
+
+## Running it
+
+Requirements: Docker. (JDK 21 only to run the tests outside containers.)
+
+```powershell
+docker compose up -d --build
+```
+
+| Service | URL |
+|---|---|
+| API + Swagger UI | http://localhost:8080/swagger-ui.html |
+| Reconciliation | http://localhost:8082/reconciliation?now=true |
+| Grafana dashboard "Ledger" | http://localhost:3000 |
+| Prometheus | http://localhost:9090 |
+| Webhook echo receiver (logs) | `docker compose logs -f webhook-echo` |
+
+Quick tour (PowerShell):
+
+```powershell
+function Send-Post($path, $body) {
+  Invoke-RestMethod -Method Post "http://localhost:8080$path" -ContentType application/json `
+    -Headers @{ 'Idempotency-Key' = [guid]::NewGuid() } -Body ($body | ConvertTo-Json)
+}
+$a = (Send-Post '/accounts' @{}).id
+$b = (Send-Post '/accounts' @{}).id
+Send-Post "/accounts/$a/deposits" @{ amount = 2000 }           # cents
+$t = (Send-Post '/transfers' @{ source = $a; destination = $b; amount = 1500 }).id
+Invoke-RestMethod "http://localhost:8080/transfers/$t"          # COMPLETED
+Invoke-RestMethod "http://localhost:8080/accounts/$a"           # balance 500
+Send-Post '/webhooks' @{ url = 'http://webhook-echo:8080/hook'; eventTypes = @('transfer.completed') }
+```
+
+## Tests
+
+| Command | What it proves |
+|---|---|
+| `.\mvnw.cmd verify` | Unit tests of the account rules and the Kafka Streams topology (`TopologyTestDriver`); integration tests with real Postgres and Kafka (Testcontainers): idempotency under 10 concurrent requests, Kafka outage → `503`, out-of-order projection never regresses a status, reconciliation catches tampering. |
+| `.\mvnw.cmd -Pe2e -pl e2e -am verify` (stack running) | 1,000 concurrent transfers keep the total; 50 retries debit once; refund and rejection paths. |
+| `.\scripts\chaos.ps1` (stack running) | Kills the processor mid-load; everything reconciles. |
+| `.\scripts\load\run-k6.ps1` (stack running) | k6 load test; writes results to `docs/results`. |
+
+## Project layout
+
+```
+common/     commands, events, ids, JSON serde (shared contracts)
+processor/  Kafka Streams topology + pure AccountDecider (business rules)
+projector/  read model projection, reconciliation, saga latency metric
+api/        REST commands (idempotent) and queries, OpenAPI
+notifier/   webhook delivery: HMAC-SHA256, exponential backoff, DLQ
+e2e/        end-to-end tests against the running stack
+infra/      Kafka topics, Prometheus, Grafana provisioning
+docs/       design spec, implementation plan, measured results
+```
+
+## Known limitations
+
+- Reads are eventually consistent (typically < 1 s behind).
+- Webhook retries are synchronous and block their partition; under sustained 580 transfers/s the notifier falls
+  behind and catches up after the load (delivery is at-least-once, consumers dedupe by `eventId`).
+- Single Kafka broker and single Postgres: the topology is ready for replication, the compose file is not.
+- No authentication, no multi-currency, no withdrawals: out of scope by design.
