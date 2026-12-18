@@ -38,9 +38,12 @@ class WebhookController {
             UUID id = CommandController.resourceId(key, "webhook");
             byte[] secret = new byte[32];
             RANDOM.nextBytes(secret);
-            String hex = HexFormat.of().formatHex(secret);
-            jdbc.sql("insert into api.webhook_subscriptions (id, url, secret, event_types) values (?, ?, ?, ?)")
-                    .params(id, req.url(), hex, req.eventTypes().toArray(String[]::new)).update();
+            // Idempotente no reenvio: se a assinatura já existe, devolve o secret original.
+            jdbc.sql("insert into api.webhook_subscriptions (id, url, secret, event_types) values (?, ?, ?, ?) on conflict do nothing")
+                    .params(id, req.url(), HexFormat.of().formatHex(secret), req.eventTypes().toArray(String[]::new))
+                    .update();
+            String hex = jdbc.sql("select secret from api.webhook_subscriptions where id = ?").param(id)
+                    .query(String.class).single();
             try {
                 return new StoredResponse(201, LedgerJson.mapper().writeValueAsString(Map.of("id", id, "secret", hex)));
             } catch (JsonProcessingException e) {

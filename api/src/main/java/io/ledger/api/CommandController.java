@@ -79,7 +79,7 @@ public class CommandController {
         }
         return run(key, "POST /transfers", json(req), () -> {
             UUID transferId = resourceId(key, "transfer");
-            jdbc.sql("insert into api.transfer_requests (id, source, destination, amount) values (?, ?, ?, ?)")
+            jdbc.sql("insert into api.transfer_requests (id, source, destination, amount) values (?, ?, ?, ?) on conflict do nothing")
                     .params(transferId, req.source(), req.destination(), req.amount()).update();
             publisher.publish(new DebitForTransfer(commandId(key, "transfer"), transferId, req.source(),
                     req.destination(), req.amount()));

@@ -16,7 +16,10 @@ spring:
       acks: all
       properties:
         enable.idempotence: true
-        max.block.ms: 5000
+        # timeouts curtos e coerentes: o futuro do send sempre resolve antes de publish-timeout
+        max.block.ms: 1000
+        request.timeout.ms: 2500
+        delivery.timeout.ms: 3500
         linger.ms: 1
   mvc:
     problemdetails:
