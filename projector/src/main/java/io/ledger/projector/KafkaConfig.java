@@ -1,0 +1,30 @@
+package io.ledger.projector;
+
+import io.ledger.common.JsonSerde;
+import io.ledger.common.event.LedgerEvent;
+import org.apache.kafka.common.serialization.StringDeserializer;
+import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
+import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.util.backoff.ExponentialBackOff;
+
+@Configuration(proxyBeanMethods = false)
+class KafkaConfig {
+
+    @Bean
+    ConsumerFactory<String, LedgerEvent> consumerFactory(KafkaProperties props) {
+        return new DefaultKafkaConsumerFactory<>(props.buildConsumerProperties(null), new StringDeserializer(),
+                new JsonSerde<>(LedgerEvent.class).deserializer());
+    }
+
+    /** Falha de banco: tenta de novo com backoff, sem nunca pular o evento (o saldo depende de todos). */
+    @Bean
+    DefaultErrorHandler errorHandler() {
+        var backOff = new ExponentialBackOff(500, 2);
+        backOff.setMaxInterval(10_000);
+        return new DefaultErrorHandler(backOff);
+    }
+}

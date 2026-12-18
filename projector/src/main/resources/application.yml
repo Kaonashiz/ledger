@@ -1,0 +1,35 @@
+server:
+  port: 8082
+spring:
+  application:
+    name: ledger-projector
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/ledger}
+    username: ${DB_USER:ledger}
+    password: ${DB_PASSWORD:ledger}
+  flyway:
+    schemas: readmodel
+    create-schemas: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    consumer:
+      group-id: projector
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      isolation-level: read_committed
+    listener:
+      ack-mode: record
+      concurrency: 3
+ledger:
+  reconciliation:
+    enabled: true
+    interval: 30s
+    grace: 30s
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  metrics:
+    tags:
+      application: projector
