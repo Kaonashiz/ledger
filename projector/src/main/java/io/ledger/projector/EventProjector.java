@@ -19,12 +19,13 @@ public class EventProjector {
         this.jdbc = jdbc;
     }
 
+    /** @return false se o evento já tinha sido projetado (duplicado) */
     @Transactional
-    public void apply(LedgerEvent event) {
+    public boolean apply(LedgerEvent event) {
         int inserted = jdbc.sql("insert into readmodel.processed_events (event_id) values (?) on conflict do nothing")
                 .param(event.eventId()).update();
         if (inserted == 0) {
-            return;
+            return false;
         }
         if (event instanceof AccountOpened e) {
             jdbc.sql("""
@@ -55,6 +56,7 @@ public class EventProjector {
             default -> {
             }
         }
+        return true;
     }
 
     private void upsertTransfer(LedgerEvent.TransferEvent e, TransferStatus status, String reason) {

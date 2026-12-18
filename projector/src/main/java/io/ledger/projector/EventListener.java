@@ -8,15 +8,19 @@ import org.springframework.stereotype.Component;
 @Component
 class EventListener {
     private final EventProjector projector;
+    private final SagaLatencyRecorder sagaLatency;
 
-    EventListener(EventProjector projector) {
+    EventListener(EventProjector projector, SagaLatencyRecorder sagaLatency) {
         this.projector = projector;
+        this.sagaLatency = sagaLatency;
     }
 
     @KafkaListener(topics = Topics.EVENTS, groupId = "projector")
     void on(LedgerEvent event) {
         if (event != null) {
-            projector.apply(event);
+            if (projector.apply(event)) {
+                sagaLatency.record(event);
+            }
         }
     }
 }
