@@ -126,6 +126,7 @@ $a = (Send-Post '/accounts' @{}).id
 $b = (Send-Post '/accounts' @{}).id
 Send-Post "/accounts/$a/deposits" @{ amount = 2000 }           # cents
 $t = (Send-Post '/transfers' @{ source = $a; destination = $b; amount = 1500 }).id
+Start-Sleep 1                                                   # reads are eventually consistent
 Invoke-RestMethod "http://localhost:8080/transfers/$t"          # COMPLETED
 Invoke-RestMethod "http://localhost:8080/accounts/$a"           # balance 500
 Send-Post '/webhooks' @{ url = 'http://webhook-echo:8080/hook'; eventTypes = @('transfer.completed') }
