@@ -28,6 +28,12 @@ abstract class ApiTestBase {
     static {
         POSTGRES.start();
         KAFKA.start();
+        // O schema readmodel pertence ao projector; aplicamos as migrações dele para testar as consultas.
+        org.flywaydb.core.Flyway.configure()
+                .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+                .schemas("readmodel").createSchemas(true)
+                .locations("filesystem:../projector/src/main/resources/db/migration")
+                .load().migrate();
     }
 
     @Autowired
