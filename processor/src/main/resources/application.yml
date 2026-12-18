@@ -1,0 +1,18 @@
+server:
+  port: 8081
+spring:
+  application:
+    name: ledger-processor
+ledger:
+  kafka:
+    bootstrap: ${KAFKA_BOOTSTRAP:localhost:9092}
+  streams:
+    state-dir: ${STREAMS_STATE_DIR:${java.io.tmpdir}/ledger-streams}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  metrics:
+    tags:
+      application: processor
