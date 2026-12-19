@@ -1,7 +1,6 @@
 **/target
 .git
 .idea
-.superpowers
 docs
 scripts
 infra

@@ -187,3 +187,7 @@ docs/       design spec, implementation plan, measured results
 - `docker compose down -v` wipes Kafka, Postgres and Streams state together (they must stay in sync);
   plain `down`/`up` keeps all three.
 - No authentication, no multi-currency, no withdrawals: out of scope by design.
+
+## License
+
+[MIT](LICENSE)
