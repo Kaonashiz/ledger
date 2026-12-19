@@ -18,6 +18,11 @@ Java 21 · Spring Boot 3.5 · Kafka 3.9 (KRaft) · Kafka Streams · PostgreSQL 1
 
 Details and raw data: [docs/results](docs/results/README.md).
 
+## Why I built this
+
+I built this just for fun, in a language other than the one I usually work with. Java and the Kafka ecosystem
+are the common choice for systems that move money, so it felt like the right tool for this problem.
+
 ---
 
 ## Architecture
