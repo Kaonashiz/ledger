@@ -1,5 +1,7 @@
 # Event-driven double-entry ledger
 
+[![CI](https://github.com/Kaonashiz/ledger/actions/workflows/ci.yml/badge.svg)](https://github.com/Kaonashiz/ledger/actions/workflows/ci.yml)
+
 A money-movement backend that **never loses or duplicates a cent** — under concurrency, retries and crashes —
 built on **Kafka Streams (exactly-once)**, **CQRS** with PostgreSQL, and a **two-step transfer saga**.
 
